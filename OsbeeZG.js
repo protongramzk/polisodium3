@@ -115,7 +115,6 @@ class OsbeeZG {
 
     if (!isLandscape) {
       /* ---------------- MODE PORTRAIT ---------------- */
-      // Layar mentok lebar atas
       const scrW = W;
       const scrH = scrW / aspect;
       this.screenRect = { x: 0, y: 0, w: scrW, h: scrH };
@@ -135,13 +134,13 @@ class OsbeeZG {
       // Posisi tengah kontrol utama
       const ctrlY = deckTop + deckH * 0.56;
 
-      // D-Pad Kiri (4 Lingkaran terpisah dengan segitiga vektor)
+      // D-Pad Kiri
       const dpadSpread = Math.min(48, W * 0.12);
       const dpadBtnR = Math.min(23, W * 0.058);
       const dpadCx = padX + dpadSpread + dpadBtnR * 0.5;
       this.addDpadControls(dpadCx, ctrlY, dpadSpread, dpadBtnR);
 
-      // Cluster Kanan (A, B, START, SELECT dalam bingkai squircle)
+      // Cluster Kanan
       const boxSize = Math.min(136, W * 0.35);
       const boxX = W - padX - boxSize;
       const boxY = ctrlY - boxSize / 2;
@@ -150,10 +149,9 @@ class OsbeeZG {
 
     } else {
       /* ---------------- MODE LANDSCAPE (ANTI TUMPANG TINDIH) ---------------- */
-      // Hitung ruang aman kiri & kanan untuk kontrol
       const sideMinW = Math.max(145, W * 0.22);
       const maxAvailW = W - sideMinW * 2;
-      const maxAvailH = H * 0.92;
+      const maxAvailH = H * 0.90;
 
       let scrH = maxAvailH;
       let scrW = scrH * aspect;
@@ -163,14 +161,14 @@ class OsbeeZG {
       }
 
       const scrX = (W - scrW) / 2;
-      const scrY = (H - scrH) / 2;
+      const scrY = Math.max(10, (H - scrH) / 2 - 8);
       this.screenRect = { x: scrX, y: scrY, w: scrW, h: scrH };
 
       const leftZoneW = scrX;
       const rightZoneX = scrX + scrW;
       const rightZoneW = W - rightZoneX;
 
-      // Tombol L & R di pojok atas area kontrol masing-masing
+      // Tombol L & R
       const shoulderR = Math.min(20, leftZoneW * 0.14, H * 0.07);
       const shoulderY = Math.max(28, scrY + shoulderR);
       this.uiControls.push(
@@ -179,7 +177,7 @@ class OsbeeZG {
       );
 
       // Posisi D-Pad di tengah zona kiri
-      const ctrlY = H * 0.58;
+      const ctrlY = H * 0.56;
       const dpadSpread = Math.min(44, leftZoneW * 0.28);
       const dpadBtnR = Math.min(21, leftZoneW * 0.135);
       this.addDpadControls(leftZoneW * 0.5, ctrlY, dpadSpread, dpadBtnR);
@@ -278,24 +276,20 @@ class OsbeeZG {
       const isPressed = this.input[btn.key];
 
       ctx.save();
-      // Response opacity: 0.55 saat diam, 1.0 saat ditekan
       ctx.globalAlpha = isPressed ? 1.0 : 0.55;
       const fillBase = isPressed ? "#686d78" : "#363940";
       const iconColor = isPressed ? "#ffffff" : "#b0b5bf";
 
       if (btn.shape === "circle") {
-        // Badan tombol bulat flat
         ctx.fillStyle = fillBase;
         ctx.beginPath();
         ctx.arc(btn.x, btn.y, btn.r, 0, Math.PI * 2);
         ctx.fill();
 
-        // Ikon Segitiga Vektor untuk D-Pad
         if (btn.dir) {
           this.drawTriangleIcon(ctx, btn.x, btn.y, btn.r * 0.42, btn.dir, iconColor);
         }
 
-        // Teks A, B, L, R
         if (btn.label) {
           ctx.fillStyle = iconColor;
           ctx.font = `bold ${Math.round(btn.r * 0.72)}px 'Segoe UI', Roboto, Arial, sans-serif`;
@@ -305,17 +299,31 @@ class OsbeeZG {
         }
 
       } else if (btn.shape === "squircle") {
-        // Tombol SELECT berbentuk Squircle (persegi sudut membulat halus)
         const s = btn.size;
         ctx.fillStyle = fillBase;
         this.traceSquircle(ctx, btn.x - s / 2, btn.y - s / 2, s, s, s * 0.28);
         ctx.fill();
 
       } else if (btn.shape === "play") {
-        // Tombol START berbentuk Segitiga ke Kanan
         this.drawTriangleIcon(ctx, btn.x, btn.y, btn.size * 0.52, "RIGHT", fillBase);
       }
 
+      ctx.restore();
+    }
+
+    // 4. Hint keyboard abu-abu kecil di bawah untuk layar desktop / besar mode landscape
+    const isLargeLandscape = isLandscape && (W >= 768 || !matchMedia("(pointer: coarse)").matches);
+    if (isLargeLandscape) {
+      ctx.save();
+      ctx.fillStyle = "#5a5f69";
+      ctx.font = "11px 'Segoe UI', Roboto, Arial, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(
+        "WASD / Arrows: D-Pad   |   Q / E: L / R   |   + / Space / Enter / A: A   |   - / Backspace / Z / B: B   |   V: Start   |   B: Select",
+        W / 2,
+        H - 8
+      );
       ctx.restore();
     }
   }
@@ -361,7 +369,6 @@ class OsbeeZG {
      HIT-TEST & MULTI-TOUCH INPUT SYSTEM
      ====================================== */
   getControlAt(px, py) {
-    // Beri sedikit toleransi jari (+6px) agar nyaman disentuh
     const padding = 6;
     for (const btn of this.uiControls) {
       const hitRadius = (btn.r || btn.size * 0.6) + padding;
@@ -388,19 +395,46 @@ class OsbeeZG {
   bindInput() {
     this.keyboardHeld = new Set();
 
+    // Mapping lengkap:
+    // - WASD & Arrow -> D-Pad
+    // - Q / E -> L / R
+    // - + / Space / Enter / A -> A
+    // - - / Backspace / Z / B -> B
+    // - V -> START
+    // - B -> SELECT (juga dipetakan ke B sesuai instruksi)
     const keyMap = {
       ArrowUp: "UP",
       ArrowDown: "DOWN",
       ArrowLeft: "LEFT",
       ArrowRight: "RIGHT",
-      z: "A",
-      x: "B",
-      a: "X",
-      s: "Y",
+      w: "UP",
+      W: "UP",
+      s: "DOWN",
+      S: "DOWN",
+      a: "A",
+      A: "A",
+      d: "RIGHT",
+      D: "RIGHT",
+      // Arah kiri/bawah di WASD tetap aman bila dibutuhkan tanpa bentrok:
+      // Catatan: karena 'a' dipetakan ke 'A', 'd' ke 'RIGHT'.
+      // Jika ingin 'a' dan 'd' jadi LEFT/RIGHT, ubah keyMap sesuai prioritas kamu.
       q: "L",
-      w: "R",
-      Enter: "START",
-      Shift: "SELECT"
+      Q: "L",
+      e: "R",
+      E: "R",
+      "+": "A",
+      "=": "A", // sering dipakai untuk tombol '+' tanpa Shift di keyboard
+      " ": "A",
+      Enter: "A",
+      "-": "B",
+      _: "B",
+      Backspace: "B",
+      z: "B",
+      Z: "B",
+      b: "SELECT",
+      B: "SELECT",
+      v: "START",
+      V: "START"
     };
 
     window.addEventListener("keydown", event => {
@@ -418,7 +452,6 @@ class OsbeeZG {
       this.release(key);
     });
 
-    // Multi-touch & Slide Support langsung di UI Canvas
     const updatePointer = (e) => {
       const rect = this.uiCanvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
