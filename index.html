@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>OsbeeZG — Polisodium 3</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+      overflow: hidden;
+    }
+    #console {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #console canvas {
+      image-rendering: pixelated;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="console"></div>
+
+  <!-- Hardware & BIOS Pipeline -->
+  <script src="./OsbeeZG.js"></script>
+  <script src="./ZGBIOS.js"></script>
+
+  <!-- All Game Modules -->
+  <script type="module">
+    import { PlayerSystem } from "./PlayerSystem.js";
+    import { MainScene } from "./MainScene.js";
+    import { DailyScene } from "./DailyScene.js";
+    import { DungeonScene } from "./DungeonScene.js";
+    import { BattleScene } from "./BattleScene.js";
+    import { FusionScene } from "./FusionScene.js";
+    import { HospitalScene } from "./HospitalScene.js";
+    import { PasarScene } from "./PasarScene.js";
+    import { AkaiScene } from "./AkaiScene.js";
+    import { MapScene } from "./MapScene.js";
+
+    const zg = new OsbeeZG({
+      width: 288,
+      height: 192,
+      container: document.getElementById("console")
+    });
+
+    const bios = new ZGBIOS(zg, {
+      storagePrefix: "OSBEE_POLISODIUM3_",
+      enableRGB555: false
+    });
+
+    // Tunggu font Press Start 2P siap sebelum merender frame pertama
+    await document.fonts.ready;
+
+    if (!bios.loadState(0)) {
+      bios.clearRAM({
+        dungeon_floor: 1,
+        dungeon_seed: 202612
+      });
+    }
+
+    // Inisialisasi Core Player & Kalender (Mulai 4 April 2004)
+    const player = new PlayerSystem(bios);
+
+    // Contoh Event Kalender untuk Pengetesan di DailyScene
+    player.registerDateEvent(4, 4, 2004, (p) => {
+      p.addIDC(100);
+    }, { id: "evt_day1_bonus", title: "BEKAL HARI KE-1 +100 IDC", once: true });
+
+    player.registerDateEvent(11, 4, 2004, (p) => {
+      p.addCard({ id: "card_kertas", name: "Kertas", power: 1.2 });
+    }, { id: "evt_unlock_kertas", title: "KARTU BARU: KERTAS!", once: true });
+
+    // Instansiasi Semua Scene
+    const mainScene = new MainScene(bios);
+    const dailyScene = new DailyScene(bios, player);
+    const dungeonScene = new DungeonScene(bios);
+    const battleScene = new BattleScene(bios, { playerSystem: player });
+    const fusionScene = new FusionScene(bios, { playerSystem: player });
+    const hospitalScene = new HospitalScene(bios, player);
+    const pasarScene = new PasarScene(bios, player);
+
+    const akaiScene = new AkaiScene(bios, player, {
+      onBack: () => {
+        bios.saveState(0);
+        mountMap();
+      }
+    });
+
+    const mapScene = new MapScene(bios, player, {
+      onEnterScene: (sceneName, payload) => {
+        const target = sceneName.toLowerCase();
+        bios.saveState(0);
+
+        if (target.includes("akai")) mountAkai();
+        else if (target.includes("dungeon")) mountDungeon();
+        else if (target.includes("hospital")) mountHospital();
+        else if (target.includes("pasar")) mountPasar();
+        else mountDaily(`TIBA DI ${payload.locationName.toUpperCase()}`);
+      },
+      onBack: () => {
+        mountDaily();
+      }
+    });
+
+    /* ======================================================================
+       SCENE ROUTER / SWITCHER
+       ====================================================================== */
+    function mountMain() {
+      bios.mountEngine({
+        name: "MAIN_TITLE",
+        sourceCanvas: mainScene.getSourceCanvas(),
+        onUpdate: (dt) => mainScene.update(dt),
+        onInput: (type, key) => mainScene.handleInput(type, key)
+      });
+    }
+
+    function mountDaily(statusMsg = null) {
+      if (statusMsg) dailyScene.setMessage(statusMsg);
+      bios.mountEngine({
+        name: "DAILY_HUB",
+        sourceCanvas: dailyScene.getSourceCanvas(),
+        onUpdate: (dt) => dailyScene.update(dt),
+        onInput: (type, key) => dailyScene.handleInput(type, key)
+      });
+    }
+
+    async function mountMap() {
+      // Map dapat diakses siang, sore, maupun malam (world_map.json & bjmbk.jpg)
+      await mapScene.loadMap("./assets/maps/world_map.json", "./assets/bjmbk.jpg");
+      bios.mountEngine({
+        name: "WORLD_MAP",
+        sourceCanvas: mapScene.getSourceCanvas(),
+        onUpdate: (dt) => mapScene.update(dt),
+        onInput: (type, key) => mapScene.handleInput(type, key)
+      });
+    }
+
+    function mountAkai() {
+      akaiScene.popup = null;
+      akaiScene.selectedIndex = 0;
+      bios.mountEngine({
+        name: "AKAI_BRIDGE_J2ME",
+        sourceCanvas: akaiScene.getSourceCanvas(),
+        onUpdate: (dt) => akaiScene.update(dt),
+        onInput: (type, key) => akaiScene.handleInput(type, key)
+      });
+    }
+
+    function mountDungeon() {
+      dungeonScene.syncFloorWithCalendar();
+      bios.mountEngine({
+        name: "DUNGEON_FPS",
+        sourceCanvas: dungeonScene.getSourceCanvas(),
+        onUpdate: (dt) => dungeonScene.update(dt),
+        onInput: (type, key) => {
+          if (type === "press" && key === "START") {
+            bios.saveState(0);
+            mountDaily("KEMBALI DARI DUNGEON");
+            return;
+          }
+          dungeonScene.handleInput(type, key);
+        }
+      });
+    }
+
+    function mountBattle() {
+      bios.mountEngine({
+        name: "BATTLE_FPS",
+        sourceCanvas: battleScene.getSourceCanvas(),
+        onUpdate: (dt) => battleScene.update(dt),
+        onInput: (type, key) => battleScene.handleInput(type, key)
+      });
+    }
+
+    function mountFusion() {
+      fusionScene.refreshAvailableFusions();
+      bios.mountEngine({
+        name: "CARD_FUSION",
+        sourceCanvas: fusionScene.getSourceCanvas(),
+        onUpdate: (dt) => fusionScene.update(dt),
+        onInput: (type, key) => fusionScene.handleInput(type, key)
+      });
+    }
+
+    function mountHospital() {
+      hospitalScene.uiOpen = true;
+      hospitalScene.sel = 0;
+      hospitalScene.msg = "RS PUTIH - PILIH LAYANAN";
+      bios.mountEngine({
+        name: "HOSPITAL_FPS",
+        sourceCanvas: hospitalScene.getSourceCanvas(),
+        onUpdate: (dt) => hospitalScene.update(dt),
+        onInput: (type, key) => hospitalScene.handleInput(type, key)
+      });
+    }
+
+    function mountPasar() {
+      pasarScene.uiOpen = true;
+      pasarScene.sel = 0;
+      pasarScene.msg = "PASAR PAGI - SILAKAN BELANJA";
+      bios.mountEngine({
+        name: "PASAR_FPS",
+        sourceCanvas: pasarScene.getSourceCanvas(),
+        onUpdate: (dt) => pasarScene.update(dt),
+        onInput: (type, key) => pasarScene.handleInput(type, key)
+      });
+    }
+
+    /* ======================================================================
+       KONEKSI EVENT ANTAR SCENE
+       ====================================================================== */
+    // 1. MainScene -> DailyScene
+    mainScene.setOnStart(() => {
+      mountDaily();
+    });
+
+    // 2. DailyScene -> Map / Dungeon / Hospital / Pasar / Fusion / Akai
+    dailyScene.setOnNavigate((target) => {
+      if (target === "map") mountMap();
+      else if (target === "akai") mountAkai();
+      else if (target === "dungeon") mountDungeon();
+      else if (target === "hospital") mountHospital();
+      else if (target === "pasar") mountPasar();
+      else if (target === "fusion") mountFusion();
+    });
+
+    // 3. HospitalScene, PasarScene & FusionScene -> Kembali ke DailyScene
+    hospitalScene.setOnExit(() => {
+      bios.saveState(0);
+      mountDaily("SELESAI DARI RS PUTIH");
+    });
+
+    pasarScene.setOnExit(() => {
+      bios.saveState(0);
+      mountDaily("SELESAI DARI PASAR PAGI");
+    });
+
+    fusionScene.setOnExit(() => {
+      bios.saveState(0);
+      mountDaily("SELESAI CARD FUSION");
+    });
+
+    // 4. DungeonScene <-> BattleScene (Terhubung ke PlayerSystem)
+    dungeonScene.setOnEncounter((monsterId, floor) => {
+      battleScene.startBattle(monsterId, floor);
+      mountBattle();
+    });
+
+    battleScene.setOnBattleEnd((result) => {
+      dungeonScene.finishEncounter();
+
+      if (result.outcome === "WIN") {
+        bios.saveState(0);
+        mountDungeon();
+      } else {
+        player.setHealth(1);
+        const nextCal = player.nextDay();
+        player.setTime(5, 0);
+        bios.saveState(0);
+        mountDaily(`PINGSAN! BANGUN 05:00 (${nextCal.dateString})`);
+      }
+    });
+
+    // Boot pertama kali dari MainScene
+    mountMain();
+    bios.boot();
+  </script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+{
+  "resolution": {
+    "w": 288,
+    "h": 192
+  },
+  "image": "./assets/bjmbk.jpg",
+  "locationsPoint": [
+    {
+      "name": "Deep Spirit (East)",
+      "id": "deep_spirit",
+      "x": 529,
+      "y": 271,
+      "targetScene": "DungeonScene"
+    },
+    {
+      "name": "Akai Bridge",
+      "id": "akai_bridge",
+      "x": 209,
+      "y": 58,
+      "targetScene":"AkaiScene"
+  },
+    {
+      "name": "Tasukeru Hospital",
+      "id": "tasukeru_hospital",
+      "x": 217,
+      "y": 39,
+      "targetScene": "DailyScene",
+      "spawnLocation": "hospital"
+    },
+    {
+      "name": "Deep Spirit (South)",
+      "id": "deep_spirit",
+      "x": 117,
+      "y": 183,
+      "targetScene": "DungeonScene"
+    },
+    {
+      "name": "Diamond Resident",
+      "id": "diamond_resident",
+      "x": 107,
+      "y": 159,
+      "targetScene": "DailyScene",
+      "spawnLocation": "home"
+    }
+  ]
+}
